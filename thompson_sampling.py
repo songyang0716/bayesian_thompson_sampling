@@ -203,6 +203,73 @@ class BayesianLinearModel:
             'n_samples': self.n
         }
 
+# Create another dummy Bandit class - where we will select the arms randomly
+class RandomBandit:
+    """
+    Random arm selection bandit for contextual bandit problems.
+    
+    Selects arms uniformly at random, ignoring context.
+    """
+    
+    def __init__(self, n_arms: int):
+        """
+        Initialize the random bandit.
+        
+        Args:
+            n_arms: Number of arms
+        """
+        self.n_arms = n_arms
+        self.t = 0  # Time step
+        self.history = {
+            'contexts': [],
+            'arms': [],
+            'rewards': [],
+            'regrets': []
+        }
+    
+    def select_arm(self, context: np.ndarray) -> int:
+        """
+        Select an arm uniformly at random.
+        
+        Args:
+            context: Feature vector (dim,) - ignored in this model
+            
+        Returns:
+            Selected arm index
+        """
+        return np.random.randint(self.n_arms)
+    
+    def update(self, context: np.ndarray, arm: int, reward: float) -> None:
+        """
+        Update the history with the selected arm and received reward.
+        
+        Args:
+            context: Feature vector (dim,)
+            arm: Selected arm index
+            reward: Received reward
+        """
+        context = np.asarray(context).reshape(-1)
+        
+        # Record history
+        self.history['contexts'].append(context)
+        self.history['arms'].append(arm)
+        self.history['rewards'].append(reward)
+        self.t += 1
+    
+    def predict(self, context: np.ndarray, arm: int) -> Tuple[float, float]:
+        """
+        Dummy predictive distribution for a context-arm pair.
+        
+        Always returns zero mean and infinite variance.
+        
+        Args:
+            context: Feature vector (dim,)
+            arm: Arm index
+            
+        Returns:
+            Tuple of (mean, variance)
+        """
+        return 0.0, float('inf')
 
 class ContextualBandit:
     """
@@ -410,9 +477,12 @@ def run_bandit_experiment(n_rounds: int, n_arms: int = 3, dim: int = 5,
     np.random.seed(seed)
     
     # Create simulation environment
+    # Generate the optimal reward, and the actual reward based on the bandit selected arm
     sim = BanditSimulation(n_arms, dim, noise_std=noise_std, seed=seed)
     
     # Create bandit
+    # Maintain the bayesian linear models for each arm
+    # Update posterior based on observed rewards
     bandit = ContextualBandit(n_arms, dim, lambda_0=1.0, alpha_0=1.0, beta_0=1.0)
     
     # Run experiment

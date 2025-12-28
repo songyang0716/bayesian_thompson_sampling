@@ -459,10 +459,91 @@ class BanditSimulation:
         return np.dot(context, self.true_weights[optimal_arm])
 
 
-def run_bandit_experiment(n_rounds: int, n_arms: int = 3, dim: int = 5,
-                         noise_std: float = 0.1, seed: int = 42) -> Tuple[ContextualBandit, BanditSimulation, Dict]:
+
+
+
+def plot_results(results: Dict, n_arms: int) -> None:
     """
-    Run a complete bandit learning experiment.
+    Plot and compare the results of Thompson Sampling vs Random Bandit.
+    
+    Args:
+        results: Results dictionary from run_bandit_experiment
+        n_arms: Number of arms
+    """
+    fig, axes = plt.subplots(2, 3, figsize=(18, 10))
+    
+    thompson_results = results['thompson']
+    random_results = results['random']
+    
+    # Plot 1: Cumulative Regret Comparison
+    axes[0, 0].plot(thompson_results['cumulative_regret'], label='Thompson Sampling', 
+                    linewidth=2, color='steelblue')
+    axes[0, 0].plot(random_results['cumulative_regret'], label='Random Bandit', 
+                    linewidth=2, color='coral')
+    axes[0, 0].set_xlabel('Time Step')
+    axes[0, 0].set_ylabel('Cumulative Regret')
+    axes[0, 0].set_title('Cumulative Regret Over Time')
+    axes[0, 0].legend()
+    axes[0, 0].grid(True, alpha=0.3)
+    
+    # Plot 2: Instantaneous Regret (Thompson)
+    axes[0, 1].plot(thompson_results['regrets'], alpha=0.6, linewidth=1, color='steelblue')
+    axes[0, 1].set_xlabel('Time Step')
+    axes[0, 1].set_ylabel('Instantaneous Regret')
+    axes[0, 1].set_title('Instantaneous Regret - Thompson Sampling')
+    axes[0, 1].grid(True, alpha=0.3)
+    
+    # Plot 3: Instantaneous Regret (Random)
+    axes[0, 2].plot(random_results['regrets'], alpha=0.6, linewidth=1, color='coral')
+    axes[0, 2].set_xlabel('Time Step')
+    axes[0, 2].set_ylabel('Instantaneous Regret')
+    axes[0, 2].set_title('Instantaneous Regret - Random Bandit')
+    axes[0, 2].grid(True, alpha=0.3)
+    
+    # Plot 4: Rewards Comparison
+    # Use moving average for clarity
+    window = 50
+    thompson_rewards_ma = np.convolve(thompson_results['rewards'], 
+                                      np.ones(window)/window, mode='valid')
+    random_rewards_ma = np.convolve(random_results['rewards'], 
+                                    np.ones(window)/window, mode='valid')
+    
+    axes[1, 0].plot(thompson_rewards_ma, label='Thompson Sampling', 
+                    linewidth=2, color='steelblue')
+    axes[1, 0].plot(random_rewards_ma, label='Random Bandit', 
+                    linewidth=2, color='coral')
+    axes[1, 0].set_xlabel('Time Step')
+    axes[1, 0].set_ylabel(f'Reward (Moving Avg, window={window})')
+    axes[1, 0].set_title('Rewards Over Time (Moving Average)')
+    axes[1, 0].legend()
+    axes[1, 0].grid(True, alpha=0.3)
+    
+    # Plot 5: Arm Selection Frequency (Thompson)
+    arms = np.arange(n_arms)
+    axes[1, 1].bar(arms, thompson_results['arm_counts'], alpha=0.7, color='steelblue')
+    axes[1, 1].set_xlabel('Arm')
+    axes[1, 1].set_ylabel('Selection Count')
+    axes[1, 1].set_title('Arm Selection - Thompson Sampling')
+    axes[1, 1].set_xticks(arms)
+    axes[1, 1].grid(True, alpha=0.3, axis='y')
+    
+    # Plot 6: Arm Selection Frequency (Random)
+    axes[1, 2].bar(arms, random_results['arm_counts'], alpha=0.7, color='coral')
+    axes[1, 2].set_xlabel('Arm')
+    axes[1, 2].set_ylabel('Selection Count')
+    axes[1, 2].set_title('Arm Selection - Random Bandit')
+    axes[1, 2].set_xticks(arms)
+    axes[1, 2].grid(True, alpha=0.3, axis='y')
+    
+    plt.tight_layout()
+    plt.savefig('bandit_results_comparison.png', dpi=150, bbox_inches='tight')
+    print("Results saved to bandit_results_comparison.png")
+    plt.show()
+
+def run_bandit_experiment(n_rounds: int, n_arms: int = 3, dim: int = 5,
+                         noise_std: float = 0.1, seed: int = 42) -> Tuple[ContextualBandit, RandomBandit, BanditSimulation, Dict]:
+    """
+    Run a complete bandit learning experiment comparing Thompson Sampling vs Random Bandit.
     
     Args:
         n_rounds: Number of rounds to simulate
@@ -472,110 +553,117 @@ def run_bandit_experiment(n_rounds: int, n_arms: int = 3, dim: int = 5,
         seed: Random seed
         
     Returns:
-        Tuple of (bandit, simulation, results)
+        Tuple of (thompson_bandit, random_bandit, simulation, results)
+        
+    Results contains metrics for both strategies:
+        - thompson_*: Metrics for Thompson Sampling approach
+        - random_*: Metrics for Random Bandit approach
     """
     np.random.seed(seed)
     
     # Create simulation environment
-    # Generate the optimal reward, and the actual reward based on the bandit selected arm
     sim = BanditSimulation(n_arms, dim, noise_std=noise_std, seed=seed)
     
-    # Create bandit
-    # Maintain the bayesian linear models for each arm
-    # Update posterior based on observed rewards
-    bandit = ContextualBandit(n_arms, dim, lambda_0=1.0, alpha_0=1.0, beta_0=1.0)
+    # Create Thompson Sampling bandit
+    thompson_bandit = ContextualBandit(n_arms, dim, lambda_0=1.0, alpha_0=1.0, beta_0=1.0)
     
-    # Run experiment
-    cumulative_regret = 0.0
+    # Create Random bandit
+    random_bandit = RandomBandit(n_arms)
+    
+    # Initialize results dictionary for both methods
     results = {
-        'rewards': [],
-        'regrets': [],
-        'cumulative_regret': [],
-        'selected_arms': [],
-        'optimal_arms': [],
-        'arm_counts': np.zeros(n_arms)
+        'thompson': {
+            'rewards': [],
+            'regrets': [],
+            'cumulative_regret': [],
+            'selected_arms': [],
+            'optimal_arms': [],
+            'arm_counts': np.zeros(n_arms)
+        },
+        'random': {
+            'rewards': [],
+            'regrets': [],
+            'cumulative_regret': [],
+            'selected_arms': [],
+            'optimal_arms': [],
+            'arm_counts': np.zeros(n_arms)
+        }
     }
     
+    print("=" * 70)
+    print("Running Bandit Experiment: Thompson Sampling vs Random Bandit")
+    print("=" * 70)
+    print(f"Configuration:")
+    print(f"  Number of rounds: {n_rounds}")
+    print(f"  Number of arms: {n_arms}")
+    print(f"  Feature dimension: {dim}")
+    print(f"  Noise std dev: {noise_std}")
+    print()
+    
+    # Run experiment
+    thompson_cumulative_regret = 0.0
+    random_cumulative_regret = 0.0
+    
     for t in range(n_rounds):
-        # Generate context
+        # Generate context (same for both methods)
         context = sim.generate_context()
         
-        # Select arm using Thompson Sampling
-        arm = bandit.select_arm(context)
-        
-        # Get reward
-        reward = sim.get_reward(context, arm)
-        
-        # Get optimal reward for regret calculation
+        # Get optimal arm and reward
         optimal_arm = sim.get_optimal_arm(context)
         optimal_reward = sim.get_optimal_reward(context)
         
+        # ===== Thompson Sampling =====
+        # Select arm using Thompson Sampling
+        thompson_arm = thompson_bandit.select_arm(context)
+        
+        # Get reward
+        thompson_reward = sim.get_reward(context, thompson_arm)
+        
         # Calculate regret
-        # regret = optimal_reward - np.dot(context, sim.true_weights[arm])
-        regret = optimal_reward - reward
-        cumulative_regret += regret
+        thompson_regret = optimal_reward - thompson_reward
+        thompson_cumulative_regret += thompson_regret
         
-        # Update bandit
-        bandit.update(context, arm, reward)
+        # Update Thompson bandit
+        thompson_bandit.update(context, thompson_arm, thompson_reward)
         
-        # Record results
-        results['rewards'].append(reward)
-        results['regrets'].append(regret)
-        results['cumulative_regret'].append(cumulative_regret)
-        results['selected_arms'].append(arm)
-        results['optimal_arms'].append(optimal_arm)
-        results['arm_counts'][arm] += 1
+        # Record Thompson results
+        results['thompson']['rewards'].append(thompson_reward)
+        results['thompson']['regrets'].append(thompson_regret)
+        results['thompson']['cumulative_regret'].append(thompson_cumulative_regret)
+        results['thompson']['selected_arms'].append(thompson_arm)
+        results['thompson']['optimal_arms'].append(optimal_arm)
+        results['thompson']['arm_counts'][thompson_arm] += 1
         
+        # ===== Random Bandit =====
+        # Select arm randomly
+        random_arm = random_bandit.select_arm(context)
+        
+        # Get reward (same context)
+        random_reward = sim.get_reward(context, random_arm)
+        
+        # Calculate regret
+        random_regret = optimal_reward - random_reward
+        random_cumulative_regret += random_regret
+        
+        # Update Random bandit
+        random_bandit.update(context, random_arm, random_reward)
+        
+        # Record Random results
+        results['random']['rewards'].append(random_reward)
+        results['random']['regrets'].append(random_regret)
+        results['random']['cumulative_regret'].append(random_cumulative_regret)
+        results['random']['selected_arms'].append(random_arm)
+        results['random']['optimal_arms'].append(optimal_arm)
+        results['random']['arm_counts'][random_arm] += 1
+        
+        # Progress indicator
         if (t + 1) % max(1, n_rounds // 10) == 0:
-            print(f"Round {t+1}/{n_rounds} - Cumulative Regret: {cumulative_regret:.2f}")
+            print(f"Round {t+1}/{n_rounds}")
+            print(f"  Thompson Cumulative Regret: {thompson_cumulative_regret:.2f}")
+            print(f"  Random Cumulative Regret:   {random_cumulative_regret:.2f}")
+            print()
     
-    return bandit, sim, results
-
-
-def plot_results(results: Dict, n_arms: int) -> None:
-    """
-    Plot the results of the bandit experiment.
-    
-    Args:
-        results: Results dictionary from run_bandit_experiment
-        n_arms: Number of arms
-    """
-    fig, axes = plt.subplots(2, 2, figsize=(14, 10))
-    
-    # Plot 1: Cumulative regret
-    axes[0, 0].plot(results['cumulative_regret'], linewidth=2)
-    axes[0, 0].set_xlabel('Time Step')
-    axes[0, 0].set_ylabel('Cumulative Regret')
-    axes[0, 0].set_title('Cumulative Regret Over Time')
-    axes[0, 0].grid(True, alpha=0.3)
-    
-    # Plot 2: Instantaneous regret
-    axes[0, 1].plot(results['regrets'], alpha=0.6, linewidth=1)
-    axes[0, 1].set_xlabel('Time Step')
-    axes[0, 1].set_ylabel('Instantaneous Regret')
-    axes[0, 1].set_title('Instantaneous Regret')
-    axes[0, 1].grid(True, alpha=0.3)
-    
-    # Plot 3: Rewards
-    axes[1, 0].plot(results['rewards'], alpha=0.6, linewidth=1)
-    axes[1, 0].set_xlabel('Time Step')
-    axes[1, 0].set_ylabel('Reward')
-    axes[1, 0].set_title('Rewards Over Time')
-    axes[1, 0].grid(True, alpha=0.3)
-    
-    # Plot 4: Arm selection counts
-    arms = np.arange(n_arms)
-    axes[1, 1].bar(arms, results['arm_counts'], alpha=0.7)
-    axes[1, 1].set_xlabel('Arm')
-    axes[1, 1].set_ylabel('Selection Count')
-    axes[1, 1].set_title('Arm Selection Frequency')
-    axes[1, 1].set_xticks(arms)
-    
-    plt.tight_layout()
-    plt.savefig('bandit_results.png', dpi=150, bbox_inches='tight')
-    print("Results saved to bandit_results.png")
-    plt.show()
-
+    return thompson_bandit, random_bandit, sim, results
 
 # if __name__ == "__main__":
 #     print("=" * 70)
